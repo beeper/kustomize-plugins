@@ -34,6 +34,10 @@ if __name__ == "__main__":
 
     shared_vars = config.get("globalVars", {})
     shared_vars["getenv"] = os.environ
+    # Let templates enumerate/read the includeDir rather than requiring a
+    # hardcoded list of filenames in the generator config.
+    shared_vars["list_files"] = env.list_templates
+    shared_vars["read_file"] = lambda name: env.loader.get_source(env, name)[0]
 
     for target in config["renderTargets"]:
         v = shared_vars.copy()
