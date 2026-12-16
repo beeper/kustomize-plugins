@@ -221,7 +221,11 @@ Maps sources with optional transformation regex to resources.
 Sources and targets can be repeated to combine multiple sources.
 
 The default regex is to replace envsubst style `${some.nested.source}` variables with nesting support.
-Unmatched variables are left untouched.
+A variable that no transform can replace (missing from every source and without a default) fails
+the build: all misses are listed on stderr and the plugin exits non-zero. Provide the key in a
+source (an empty value is fine), give it a default with `${key:default}` (`${key:}` for empty) or
+exclude the resource. Set `VALUETRANSFORMER_ALLOW_MISSING=1` to only warn and leave unmatched
+variables untouched, e.g. for a local render without access to every source.
 
 Transform _all_ ConfigMaps with the source called `vars` with the default regex.
 ```yaml
