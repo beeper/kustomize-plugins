@@ -54,6 +54,7 @@ func resolveIncludes(config *TransformerConfig) {
 }
 
 var DebugEnabled bool
+var AllowMissing bool
 var mergeSplit *regexp.Regexp = regexp.MustCompile(`^([^\.]+)\.(.+)$`)
 
 func main() {
@@ -61,6 +62,11 @@ func main() {
 	if len(envDebug) > 0 && (envDebug[0] == '1' || envDebug[0] == 'T') {
 		DebugEnabled = true
 		fmt.Fprintf(os.Stderr, "- WARNING - ValueTransformer debugging enabled - WARNING -\n")
+	}
+
+	envAllowMissing := strings.ToUpper(os.Getenv("VALUETRANSFORMER_ALLOW_MISSING"))
+	if len(envAllowMissing) > 0 && (envAllowMissing[0] == '1' || envAllowMissing[0] == 'T') {
+		AllowMissing = true
 	}
 
 	rl := &ResourceList{}
@@ -194,10 +200,29 @@ func main() {
 	}
 
 	newItems := make([]map[string]interface{}, len(rl.Items))
+	var misses []Miss
 	for i, item := range rl.Items {
-		newItems[i] = applyTransforms(item, &rl.FunctionConfig, sources)
+		var itemMisses []Miss
+		newItems[i], itemMisses = applyTransforms(item, &rl.FunctionConfig, sources)
+		misses = append(misses, itemMisses...)
 	}
 	rl.Items = newItems
+
+	if len(misses) > 0 {
+		level := "Error"
+		if AllowMissing {
+			level = "Warning"
+		}
+
+		for _, m := range misses {
+			fmt.Fprintf(os.Stderr, "%s: ValueTransform match '%s' not found for resource %s/%s in namespace %s\n", level, m.Match, m.Kind, m.Name, m.Namespace)
+		}
+
+		if !AllowMissing {
+			fmt.Fprintf(os.Stderr, "ValueTransformer: %d replacement(s) not found. Add the missing keys to a source (an empty value is fine), give them a default (${key:default}) or exclude the resource. Set VALUETRANSFORMER_ALLOW_MISSING=1 to only warn.\n", len(misses))
+			os.Exit(1)
+		}
+	}
 
 	encoder := yaml.NewEncoder(os.Stdout)
 	if legacy {

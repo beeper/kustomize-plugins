@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -233,7 +234,14 @@ func transformInterface(i interface{}, transforms []Transform, path string) inte
 	return i
 }
 
-func applyTransforms(resource map[string]interface{}, config *TransformerConfig, sources map[string]map[string]string) map[string]interface{} {
+type Miss struct {
+	Match     string
+	Kind      string
+	Name      string
+	Namespace string
+}
+
+func applyTransforms(resource map[string]interface{}, config *TransformerConfig, sources map[string]map[string]string) (map[string]interface{}, []Miss) {
 	kind := getString(resource, "kind")
 	metadata := getMap(resource, "metadata")
 	name := getString(metadata, "name")
@@ -254,7 +262,7 @@ func applyTransforms(resource map[string]interface{}, config *TransformerConfig,
 			fmt.Fprintf(os.Stderr, "Filtered out %s/%s in %s from transformations\n", kind, name, namespace)
 		}
 
-		return resource
+		return resource, nil
 	}
 
 	transforms := []Transform{}
@@ -292,26 +300,28 @@ func applyTransforms(resource map[string]interface{}, config *TransformerConfig,
 
 	ret := transformInterface(resource, transforms, kind).(map[string]interface{})
 
-	misses := make(map[string]struct{})
+	// a match only counts as missing if no transform replaced it
+	found := make(map[string]bool)
 	for i := range transforms {
-		transform := &transforms[i]
-
-		for match, found := range transform.match {
-			if !found {
-				misses[match] = struct{}{}
-			} else {
-				delete(misses, match)
-			}
+		for match, ok := range transforms[i].match {
+			found[match] = found[match] || ok
 		}
 	}
 
-	if len(misses) > 0 {
-		for missed := range misses {
-			fmt.Fprintf(os.Stderr, "Warning: ValueTransform match '%s' not found for resource %s/%s in namespace %s\n", missed, kind, name, namespace)
+	matches := make([]string, 0, len(found))
+	for match, ok := range found {
+		if !ok {
+			matches = append(matches, match)
 		}
 	}
+	sort.Strings(matches)
 
-	return ret
+	misses := make([]Miss, len(matches))
+	for i, match := range matches {
+		misses[i] = Miss{match, kind, name, namespace}
+	}
+
+	return ret, misses
 }
 
 func mergeConfig(dst *TransformerConfig, src *TransformerConfig) error {
